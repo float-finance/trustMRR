@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verified revenue · Float</title>
+<meta name="description" content="Revenue of on-chain startups, read from Solana wallets and Stripe.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE work: a public league table people check and share
+   IDEA the markets page of a financial paper: ranked table, fine rules, one figure per row that matters
+   PICTURE board: the ranked table with source-split bars and 12-month sparklines; company: stacked monthly bars, on-chain vs Stripe
+   COLOUR Float's own: white ground, ink #0a0a0a for on-chain, grey #9a9a9a for Stripe, red #b42318 only for warnings
+   TYPE Inter 700 display + Inter text, JetBrains Mono only for addresses and signatures
+   LAYOUT title row with three key figures at right, table full width; phone stacks title, figures, rows as cards */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0b0b);--ink:light-dark(#0a0a0a,#f2f2f2);--t2:light-dark(#3a3a3a,#c9c9c9);--t3:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#e6e6e6,#262626);--line2:light-dark(#cfcfcf,#3a3a3a);--soft:light-dark(#f7f7f7,#151515);--chain:light-dark(#0a0a0a,#f2f2f2);--stripe:light-dark(#a3a3a3,#5f5f5f);--warn:light-dark(#b42318,#f97066)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+a{color:inherit}
+button,input{font:inherit}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+header.top{border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;gap:20px;height:60px;flex-wrap:wrap}
+.logo{font-weight:700;font-size:20px;letter-spacing:-.03em;text-decoration:none}
+.logo span{color:var(--t3);font-weight:500;margin-left:8px;font-size:15px;letter-spacing:0}
+nav{margin-left:auto;display:flex;gap:6px}
+nav a{text-decoration:none;padding:8px 12px;border-radius:8px;color:var(--t2);font-size:15px}
+nav a.on{background:var(--soft);color:var(--ink);font-weight:600}
+nav a.cta{background:var(--ink);color:var(--bg);font-weight:600}
+.note{color:var(--t3);font-size:13px;margin:10px 0 0}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.025em;margin:0;text-wrap:balance}
+h2{font-size:20px;letter-spacing:-.01em;margin:0 0 12px}
+.lead{color:var(--t2);max-width:62ch;margin:12px 0 0}
+.head{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:32px;align-items:end;padding:36px 0 24px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.kpi{background:var(--bg);padding:14px 16px}
+.kpi b{display:block;font-size:clamp(22px,2.6vw,30px);letter-spacing:-.02em;white-space:nowrap}
+.kpi small{color:var(--t3);font-size:13px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 0 14px;border-top:1px solid var(--ink)}
+.tools input{height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;background:var(--bg);color:var(--ink);font-size:16px;width:min(280px,100%)}
+.seg{display:flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.seg button{height:42px;padding:0 14px;border:0;background:var(--bg);color:var(--t2);cursor:pointer;font-size:14px}
+.seg button.on{background:var(--ink);color:var(--bg);font-weight:600}
+.legend{margin-left:auto;display:flex;gap:14px;font-size:13px;color:var(--t3)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:13px;font-weight:500;color:var(--t3);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line2);white-space:nowrap}
+td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.num{text-align:right;white-space:nowrap}
+tbody tr.row{cursor:pointer}
+tbody tr.row:hover{background:var(--soft)}
+.rk{color:var(--t3);width:36px}
+.co b{display:block;font-weight:600}
+.co small{color:var(--t3);font-size:13px}
+.rev{font-weight:700;font-size:17px}
+.chg{font-size:13px;color:var(--t3)}
+.split{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);width:120px}
+.split i{display:block;height:100%}
+.spark{width:110px;height:28px;display:block}
+.ic{width:16px;height:16px;flex:none;display:inline-block;vertical-align:-3px}
+.ic.on{color:var(--chain)}.ic.st{color:var(--stripe)}
+.src{display:inline-flex;gap:6px;align-items:center;margin-left:8px;vertical-align:-2px}
+.srcs{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;color:var(--t2);font-size:15px}
+.srcs span{display:inline-flex;gap:6px;align-items:center}
+.late{color:var(--warn)}
+.empty{padding:40px 0;color:var(--t3);text-align:center}
+.back{display:inline-block;margin:24px 0 0;color:var(--t3);text-decoration:none;font-size:14px}
+.chead{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;padding:12px 0 20px}
+.chead .badges{margin-top:10px}
+.big{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:28px;border-top:1px solid var(--ink);padding-top:20px}
+.figure b{display:block;font-size:clamp(40px,6vw,64px);letter-spacing:-.03em;line-height:1}
+.figure .chg{font-size:15px;margin-top:8px}
+.stats{margin-top:20px;display:grid;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.stats div{background:var(--bg);padding:12px 14px;display:flex;justify-content:space-between;gap:12px}
+.stats span{color:var(--t3);font-size:14px}
+.stats strong{white-space:nowrap}
+.fig{position:relative;min-height:320px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Inter,system-ui,sans-serif;fill:var(--t3);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px;padding:32px 0 56px}
+.cov{list-style:none;margin:0;padding:0}
+.cov li{border-bottom:1px solid var(--line);padding:10px 0;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cov small{color:var(--t3)}
+.why{color:var(--t3);font-size:13px}
+.ex td{color:var(--t3)}
+.banner{border:1px solid var(--line2);background:var(--soft);border-radius:12px;padding:16px 18px;margin-top:20px}
+.steps{max-width:640px;padding:8px 0 64px;display:grid;gap:16px}
+.step{border:1px solid var(--line2);border-radius:12px;padding:20px}
+.step.done{border-color:var(--ink)}
+.step h3{margin:0 0 4px;font-size:17px}
+.step p{margin:0 0 14px;color:var(--t2);font-size:15px}
+label{display:block;font-size:14px;color:var(--t2);margin:10px 0 6px}
+.in{width:100%;height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;background:var(--bg);color:var(--ink);font-size:16px}
+.in:disabled{background:var(--soft);color:var(--t3)}
+.btn{height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:600;cursor:pointer;margin-top:14px}
+.btn.ghost{background:var(--bg);color:var(--ink)}
+.ok{color:var(--t2);font-size:14px;margin-top:10px}
+.chk{display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink);font-size:15px}
+.chk input{width:20px;height:20px}
+footer{border-top:1px solid var(--line);color:var(--t3);font-size:13px;padding:20px 0 32px}
+@media(max-width:900px){.head{grid-template-columns:minmax(0,1fr)}.big{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.hide-m{display:none}}
+@media(max-width:600px){.kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kpi:last-child{grid-column:1/-1}.legend{margin-left:0}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding:12px 0;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:4px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--t3);font-size:13px;text-align:left}.stack td.co{display:block;text-align:left}.stack td.co::before,.stack td.rk::before{content:none}.stack td.rk{display:none}.fig{min-height:260px}nav a{padding:8px 8px}}
+
+.err{color:var(--warn);font-size:14px;margin-top:10px}
+.row2{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row2 .btn{margin-top:0}
+.list{list-style:none;margin:12px 0 0;padding:0}
+.list li{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap}
+.link{background:none;border:0;color:var(--t3);text-decoration:underline;cursor:pointer;padding:0;font-size:14px}
+.muted{color:var(--t3)}
+.wallet-adapter-button{font-family:Inter,system-ui,sans-serif!important}
+</style>
+
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="#board">Float<span>Verified revenue</span></a>
+  <nav><a href="#board" id="nb">Leaderboard</a><a href="#connect" id="nc" class="cta">Get listed</a></nav>
+</div></header>
+<main class="wrap" id="app"><p class="muted" style="padding:40px 0">Loading…</p></main>
+<footer><div class="wrap">Revenue = stablecoins in from outside wallets plus Stripe charges, net of refunds. Updated daily.</div></footer>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
