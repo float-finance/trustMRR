@@ -4,7 +4,7 @@ A public leaderboard of on-chain startups' revenue, read from their Solana walle
 
 - **Sign in with Solana.** The first wallet that signs in owns the listing.
 - **Wallets.** Each revenue wallet must sign once to prove it belongs to the company. We read 12 months of USDC/USDT history, then keep it current daily.
-- **Stripe.** Paste a *restricted* key with read access to Charges and Disputes. Secret keys (`sk_`) are refused. The key is stored encrypted (AES-256-GCM, `KEY_SECRET`).
+- **Stripe.** Paste a *restricted* key with read access to Charges, Disputes and Balance (Balance is only needed for non-USD charges). Secret keys (`sk_`) are refused. The key is stored encrypted (AES-256-GCM, `KEY_SECRET`).
 - **What counts:** stablecoins in from outside wallets, plus Stripe charges net of refunds and lost disputes.
 - **What doesn't:** transfers between the company's own wallets, round-trips (money sent to the same wallet in the 7 days before), payments under $1, and Stripe crypto charges already seen on-chain. Float does not judge where outside money comes from.
 

@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { migrate } from './scripts/migrate.mjs';
 import { isAddress } from './lib/solana.mjs';
-import { checkKey, accountId } from './lib/stripe.mjs';
+import { checkKey, verifyKey } from './lib/stripe.mjs';
 import { seal } from './lib/crypto.mjs';
 import { loadCompany, tick, newId } from './lib/sync.mjs';
 import { REASONS } from './lib/metrics.mjs';
@@ -275,7 +275,7 @@ const server = http.createServer(async (req, res) => {
         const err = checkKey(key);
         if (err) return send(res, 400, { error: err });
         let account;
-        try { account = await accountId(key); } catch (e) { return send(res, 400, { error: e.message }); }
+        try { ({ account } = await verifyKey(key)); } catch (e) { return send(res, 400, { error: e.message }); }
         const row = { company_id: company.id, account_id: account, key_enc: seal(key), key_last4: key.slice(-4), sync_status: 'pending', sync_error: null, synced_through: null };
         await sql`INSERT INTO stripe_connections ${sql(row)} ON CONFLICT (company_id) DO UPDATE SET account_id = EXCLUDED.account_id, key_enc = EXCLUDED.key_enc, key_last4 = EXCLUDED.key_last4, sync_status = 'pending', sync_error = NULL, synced_through = NULL`;
         await sql`DELETE FROM stripe_charges WHERE company_id = ${company.id}`; // a new key may be another account
