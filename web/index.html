@@ -115,6 +115,22 @@ footer{border-top:1px solid var(--line);color:var(--t3);font-size:13px;padding:2
 .link{background:none;border:0;color:var(--t3);text-decoration:underline;cursor:pointer;padding:0;font-size:14px}
 .muted{color:var(--t3)}
 .wallet-adapter-button{font-family:Inter,system-ui,sans-serif!important}
+.conns{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.conn{border:1px solid var(--line2);border-radius:10px;padding:16px;display:flex;flex-direction:column}
+.conn.on{border-color:var(--ink)}
+.conn.soon{border-style:dashed;color:var(--t3)}
+.conn h4{margin:0 0 4px;font-size:16px;display:flex;align-items:center;gap:6px}
+.conn p{font-size:14px;margin:0 0 12px}
+.conn .btn{margin-top:auto;align-self:flex-start}
+.conn .list{margin:0 0 10px}
+.hint{display:block;font-size:13px;color:var(--t3);margin-top:6px}
+.ok{font-size:14px;color:var(--ink)!important}
+.publish{padding:4px 0}
+.publish .btn{margin-top:8px;min-width:160px}
+.btn:disabled{opacity:.6;cursor:progress}
+details.dev{margin-top:12px;font-size:13px;color:var(--t3)}
+details.dev summary{cursor:pointer}
+details.dev .in{margin-top:8px;font-size:14px}
 </style>
 
 </head>

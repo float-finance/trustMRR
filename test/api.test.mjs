@@ -69,13 +69,16 @@ test('a company goes from sign-in to the leaderboard', async () => {
   assert.equal(replay.status, 401, 'a used nonce cannot sign in twice');
 
   assert.equal((await call('/api/company/publish', { method: 'POST', body: {} })).status, 409);
-  const c = await call('/api/company', { method: 'PUT', body: { name: 'Acme Payments', what: 'Payroll', url: 'https://acme.com/', show_payers: true } });
+  assert.equal((await call('/api/company', { method: 'PUT', body: { name: 'Acme Payments' } })).status, 400, 'email is required');
+  const c = await call('/api/company', { method: 'PUT', body: { name: 'Acme Payments', email: 'Founder@Acme.com', what: 'Payroll', url: 'https://acme.com/', show_payers: true } });
   assert.equal(c.status, 200);
   assert.equal(c.body.slug, 'acme-payments');
   assert.equal(c.body.url, 'acme.com');
 
   assert.equal((await call('/api/company/publish', { method: 'POST', body: {} })).status, 409, 'nothing connected yet');
-  assert.equal((await call('/api/company/wallets', { method: 'POST', body: await proof(owner) })).status, 200);
+  // The signed-in wallet is added without signing again; any other wallet must sign.
+  assert.equal((await call('/api/company/wallets', { method: 'POST', body: { wallet: owner.address } })).status, 200);
+  assert.equal((await call('/api/company/wallets', { method: 'POST', body: { wallet: second.address } })).status, 401);
   assert.equal((await call('/api/company/wallets', { method: 'POST', body: await proof(second) })).status, 200);
   assert.equal((await call('/api/company/stripe', { method: 'PUT', body: { key: 'sk_live_abcdefghijklmnop' } })).status, 400, 'secret keys refused');
   assert.equal((await call('/api/company/stripe', { method: 'PUT', body: { key: 'rk_test_abcdefghijklmnop' } })).status, 200);
@@ -96,6 +99,8 @@ test('a company goes from sign-in to the leaderboard', async () => {
   assert.ok(page.payments.some((p) => p.reason === 'round-trip'), 'the fake round-trip is caught');
   assert.ok(page.payments.every((p) => p.from && p.tx), 'payers shown');
 
+  assert.equal((await call('/api/me')).body.email, 'founder@acme.com');
+  assert.ok(!JSON.stringify(page).includes('founder@'), 'email never on the public page');
   assert.equal((await call('/api/companies/acme-payments', { auth: false })).status, 404, 'not public before publishing');
   assert.equal((await call('/api/board')).body.companies.length, 0);
   assert.equal((await call('/api/company/publish', { method: 'POST', body: { listed: true } })).status, 200);
@@ -104,7 +109,7 @@ test('a company goes from sign-in to the leaderboard', async () => {
   assert.equal(board[0].slug, 'acme-payments');
   assert.equal(board[0].has_stripe, true);
 
-  await call('/api/company', { method: 'PUT', body: { name: 'Acme Payments', show_payers: false } });
+  await call('/api/company', { method: 'PUT', body: { name: 'Acme Payments', email: 'founder@acme.com', show_payers: false } });
   const hidden = (await call('/api/companies/acme-payments', { auth: false })).body;
   assert.ok(hidden.payments.every((p) => p.from === null && p.tx === null), 'payers hidden when the company hides them');
 
@@ -112,7 +117,7 @@ test('a company goes from sign-in to the leaderboard', async () => {
   const other = keypair();
   cookie = '';
   await call('/api/session', { method: 'POST', body: await proof(other) });
-  await call('/api/company', { method: 'PUT', body: { name: 'Acme Payments' } });
+  await call('/api/company', { method: 'PUT', body: { name: 'Acme Payments', email: 'other@example.com' } });
   assert.equal((await call('/api/me')).body.company.slug, 'acme-payments-2');
   assert.equal((await call('/api/company/wallets', { method: 'POST', body: await proof(second) })).status, 409);
 });

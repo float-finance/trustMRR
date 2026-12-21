@@ -150,8 +150,15 @@ async function company(slug) {
   ro.observe(s);
 }
 
-// ---------- owner setup ----------
-let me = null, devLogin = false, msg = '';
+// ---------- get listed / manage the listing ----------
+// One form: company details, then "Prove your revenue" (connectors), then Publish. Publishing asks the
+// connected wallet to sign once: that signature signs in, and that wallet owns the listing and is its
+// first revenue wallet. After that the same page manages the listing.
+let me = null, devLogin = false;
+const draft = { name: '', email: '', url: '', what: '', show_payers: true, key: '', dev: '' };
+const field = (id, label, value, attrs = '', hint = '') => `<label for="${id}">${label}</label><input class="in" id="${id}" value="${esc(value)}" ${attrs}>${hint ? `<small class="hint">${hint}</small>` : ''}`;
+const KEY_HINT = 'In Stripe: Developers → API keys → Create restricted key. Give it Read on Charges, Disputes and Balance, nothing else.';
+
 async function signedProof(addr) {
   const n = await api('/api/nonce');
   const fallbackMessage = [n.header, `wallet: ${addr}`, `nonce: ${n.nonce}`, `issued_at: ${n.issued_at}`, 'This proves you own this wallet. It moves no funds.'].join('\n');
@@ -159,70 +166,111 @@ async function signedProof(addr) {
   const sig = p.signature instanceof Uint8Array ? btoa(String.fromCharCode(...p.signature)) : p.signature;
   return { wallet: addr, kind: p.kind, message: p.message, signature: sig };
 }
+function statusText(s, what) {
+  return s.status === 'done' ? `Read ${day(s.at)}` : s.status === 'failed' ? `Failed: ${esc(s.error)}` : `Reading ${what}…`;
+}
+
 async function connect() {
   devLogin = (await api('/api/nonce')).dev_login;
   me = await api('/api/me');
-  if (!me.wallet) me = null;
-  const w = wallet.state;
-  if (!me) {
-    $('#app').innerHTML = `<section class="head" style="grid-template-columns:minmax(0,1fr)"><div><h1>Get on the board.</h1>
-      <p class="lead">Sign in with the wallet you get paid into. We do the counting.</p></div></section>
-      <div class="steps"><div class="step"><h3>${SOL} Sign in</h3><p>${w?.address ? `Connected: <span class="mono">${esc(short(w.address))}</span>` : 'Connect a Solana wallet. Signing moves no funds.'}</p>
-      <div class="row2"><button class="btn" id="signin">${w?.address ? 'Sign in' : 'Connect wallet'}</button>${w?.address ? '<button class="link" id="switch">Use another wallet</button>' : ''}</div>
-      ${devLogin ? '<label for="dw">Dev sign-in (DEV_LOGIN)</label><div class="row2"><input class="in mono" id="dw" placeholder="Any Solana address" style="max-width:420px"><button class="btn ghost" id="dsign">Sign in</button></div>' : ''}
-      <div class="err" id="err" role="status">${esc(msg)}</div></div></div>`;
-    $('#signin').onclick = async () => {
-      if (!wallet.state?.address) return wallet.state?.open();
-      try { await api('/api/session', { method: 'POST', body: JSON.stringify(await signedProof(wallet.state.address)) }); msg = ''; connect(); }
-      catch (e) { $('#err').textContent = e.message; }
-    };
-    $('#switch')?.addEventListener('click', async () => { await wallet.state.disconnect(); wallet.state?.open(); });
-    $('#dsign')?.addEventListener('click', async () => {
-      try { await api('/api/session', { method: 'POST', body: JSON.stringify({ wallet: $('#dw').value.trim(), dev: true }) }); connect(); }
-      catch (e) { $('#err').textContent = e.message; }
+  const c = me.company;
+  if (c) { draft.name = c.name; draft.url = c.url ?? ''; draft.what = c.what ?? ''; draft.show_payers = c.show_payers; draft.email = me.email ?? ''; }
+  const addr = wallet.state?.address;
+  const devBox = (id, extra = '') => (devLogin ? `<details class="dev"><summary>Testing only: use an address instead of a wallet app</summary>
+    <input class="in mono" id="${id}" value="${esc(draft.dev)}" placeholder="Any Solana address"><small class="hint">Local testing. Not on the live site.</small>${extra}</details>` : '');
+
+  // Solana card
+  let sol;
+  if (!c) {
+    sol = addr
+      ? `<p class="ok">Connected <span class="mono">${esc(short(addr))}</span> · <button class="link" id="switch">Change</button></p>`
+      : '<button class="btn ghost" id="conn">Connect wallet</button>';
+    sol += devBox('dw');
+  } else {
+    const rows = c.sources.wallets.map((x) => `<li><span class="mono">${esc(short(x.address))}</span><span class="row2"><small class="${x.status === 'failed' ? 'late' : 'muted'}">${statusText(x, 'history')}</small><button class="link" data-rm="${esc(x.address)}">Remove</button></span></li>`).join('');
+    const canAdd = addr && !c.sources.wallets.some((x) => x.address === addr);
+    sol = `<ul class="list">${rows}</ul>
+      ${addr ? (canAdd ? `<button class="btn ghost" id="addw">Add ${esc(short(addr))}</button>` : '<p class="hint">To add another wallet, switch accounts in your wallet app.</p>') : '<button class="btn ghost" id="conn">Add another wallet</button>'}
+      ${devBox('dwa', '<button class="btn ghost" id="dadd" type="button">Add test address</button>')}`;
+  }
+
+  // Stripe card
+  const st = c?.sources.stripe;
+  const stripe = st
+    ? `<ul class="list"><li><span>Connected</span><span class="row2"><small class="${st.status === 'failed' ? 'late' : 'muted'}">${statusText(st, 'charges')}</small><button class="link" id="rmstripe">Disconnect</button></span></li></ul>`
+    : `<input class="in mono" id="fk" value="${esc(draft.key)}" placeholder="rk_live_…" autocomplete="off" spellcheck="false"><small class="hint">${KEY_HINT}</small>${c ? '<button class="btn ghost" id="savestripe">Connect Stripe</button>' : ''}`;
+
+  $('#app').innerHTML = `<section class="head" style="grid-template-columns:minmax(0,1fr)"><div>
+    <h1>${c ? esc(c.name) : 'Get on the board.'}</h1>
+    <p class="lead">${c ? `Signed in as <span class="mono">${esc(short(me.wallet))}</span> · <button class="link" id="out">Sign out</button> · <a href="#c-${esc(c.slug)}">View page</a>`
+      : 'Tell us who you are, connect where you get paid, publish.'}</p></div></section>
+  <form class="steps" id="form" novalidate>
+    <div class="step"><h3>Your company</h3>
+      ${field('fn', 'Company name', draft.name, 'maxlength="60" required placeholder="Acme Payments"')}
+      ${field('fe', 'Work email', draft.email, 'type="email" maxlength="120" required placeholder="you@acme.com" autocomplete="email"', 'Private. Only so we can reach you.')}
+      ${field('fu', 'Website', draft.url, 'maxlength="120" placeholder="acme.com"')}
+      ${field('fw', 'What it does', draft.what, 'maxlength="60" placeholder="Stablecoin payroll"')}
+      <label class="chk"><input type="checkbox" id="fp" ${draft.show_payers ? 'checked' : ''}> Show who paid on our page</label>
+      ${c ? '<button class="btn ghost" id="save" type="button">Save details</button>' : ''}
+    </div>
+    <div class="step"><h3>Prove your revenue</h3><p>Connect where you get paid. We only read: nothing here can move money.</p>
+      <div class="conns">
+        <div class="conn ${c?.sources.wallets.length || addr ? 'on' : ''}"><h4>${SOL} Solana wallet</h4><p>USDC and USDT paid into your wallet.</p>${sol}</div>
+        <div class="conn ${st ? 'on' : ''}"><h4>${STR} Stripe <span class="muted">· optional</span></h4><p>Card payments, minus refunds.</p>${stripe}</div>
+        <div class="conn soon"><h4>More soon</h4><p>Other chains and payment tools.</p></div>
+      </div>
+    </div>
+    <div class="publish">
+      ${c ? `<p class="hint">${c.listed ? 'You are on the board.' : 'Not on the board yet.'}</p><button class="btn ${c.listed ? 'ghost' : ''}" id="pub" type="button">${c.listed ? 'Take off the board' : 'Publish'}</button>`
+        : '<p class="hint">Publishing asks your wallet to sign once. It moves no funds. That wallet owns this listing.</p><button class="btn" id="go" type="submit">Publish</button>'}
+      <div class="err" id="err" role="status"></div>
+    </div>
+  </form>`;
+
+  const fail = (e) => { $('#err').textContent = e.message; };
+  const bind = (id, k, prop = 'value') => $(`#${id}`)?.addEventListener('input', (e) => { draft[k] = e.target[prop]; });
+  bind('fn', 'name'); bind('fe', 'email'); bind('fu', 'url'); bind('fw', 'what'); bind('fk', 'key'); bind('dw', 'dev'); bind('dwa', 'dev');
+  $('#fp').addEventListener('change', (e) => { draft.show_payers = e.target.checked; });
+  const details = () => ({ name: draft.name, email: draft.email, url: draft.url, what: draft.what, show_payers: draft.show_payers });
+  const act = (fn) => async (e) => { e?.preventDefault(); try { await fn(); await connect(); } catch (err) { fail(err); } };
+
+  $('#conn')?.addEventListener('click', (e) => { e.preventDefault(); wallet.state?.open(); });
+  $('#switch')?.addEventListener('click', async (e) => { e.preventDefault(); await wallet.state.disconnect(); wallet.state?.open(); });
+
+  if (!c) {
+    $('#form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('#go');
+      if (!draft.name.trim()) return fail(new Error('Add your company name.'));
+      if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(draft.email.trim())) return fail(new Error('Add a work email we can reach you at.'));
+      const dev = devLogin && draft.dev.trim();
+      const owner = dev || addr;
+      if (!owner) return fail(new Error('Connect your Solana wallet first. It signs to prove the listing is yours.'));
+      btn.disabled = true; btn.textContent = dev ? 'Publishing…' : 'Check your wallet…';
+      try {
+        if (me.wallet !== owner) await api('/api/session', { method: 'POST', body: JSON.stringify(dev ? { wallet: owner, dev: true } : await signedProof(owner)) });
+        btn.textContent = 'Publishing…';
+        const co = await api('/api/company', { method: 'PUT', body: JSON.stringify(details()) });
+        await api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: owner }) });
+        if (draft.key.trim()) {
+          try { await api('/api/company/stripe', { method: 'PUT', body: JSON.stringify({ key: draft.key.trim() }) }); }
+          catch (err) { await connect(); return fail(new Error(`Stripe: ${err.message} Fix the key, or remove it, then publish.`)); }
+        }
+        await api('/api/company/publish', { method: 'POST', body: JSON.stringify({ listed: true }) });
+        draft.key = ''; draft.dev = '';
+        location.hash = `c-${co.slug}`;
+      } catch (err) { btn.disabled = false; btn.textContent = 'Publish'; fail(err); }
     });
     return;
   }
-  const c = me.company;
-  const walletRows = (c?.sources.wallets ?? []).map((x) => `<li><span>${SOL} <span class="mono">${esc(short(x.address))}</span></span><span class="row2"><small class="${x.status === 'failed' ? 'late' : 'muted'}">${x.status === 'done' ? `Read ${day(x.at)}` : x.status === 'failed' ? `Failed: ${esc(x.error)}` : 'Reading history…'}</small><button class="link" data-rm="${esc(x.address)}">Remove</button></span></li>`).join('');
-  const st = c?.sources.stripe;
-  const canAdd = w?.address && !(c?.sources.wallets ?? []).some((x) => x.address === w.address);
-  $('#app').innerHTML = `<section class="head" style="grid-template-columns:minmax(0,1fr)"><div><h1>${c ? esc(c.name) : 'Get on the board.'}</h1>
-    <p class="lead">Signed in as <span class="mono">${esc(short(me.wallet))}</span>. <button class="link" id="out">Sign out</button>${c ? ` · <a href="#c-${esc(c.slug)}">View page</a>` : ''}</p></div></section>
-  <div class="steps">
-    <div class="step ${c ? 'done' : ''}"><h3>1. Company</h3>
-      <label for="fn">Name</label><input class="in" id="fn" value="${esc(c?.name ?? '')}" placeholder="Acme Payments" maxlength="60">
-      <label for="fw">What it does</label><input class="in" id="fw" value="${esc(c?.what ?? '')}" placeholder="Stablecoin payroll" maxlength="60">
-      <label for="fu">Website</label><input class="in" id="fu" value="${esc(c?.url ?? '')}" placeholder="acme.com" maxlength="120">
-      <label class="chk"><input type="checkbox" id="fp" ${c?.show_payers === false ? '' : 'checked'}> Show who paid</label>
-      <button class="btn" id="save">${c ? 'Save' : 'Continue'}</button></div>
-    ${c ? `
-    <div class="step ${c.sources.wallets.length ? 'done' : ''}"><h3>${SOL} 2. Wallets</h3><p>Sign once per wallet. To add another, switch accounts in your wallet and sign again.</p>
-      <div class="row2">${w?.address ? `<button class="btn" id="addw" ${canAdd ? '' : 'disabled'}>${canAdd ? `Add ${esc(short(w.address))}` : 'Connected wallet added'}</button><button class="link" id="switch">Switch wallet</button>` : '<button class="btn" id="conn">Connect wallet</button>'}</div>
-      ${devLogin ? '<div class="row2" style="margin-top:10px"><input class="in mono" id="dwa" placeholder="Dev: any Solana address" style="max-width:420px"><button class="btn ghost" id="dadd" style="margin-top:0">Add</button></div>' : ''}
-      <ul class="list">${walletRows}</ul></div>
-    <div class="step ${st ? 'done' : ''}"><h3>${STR} 3. Stripe</h3><p>Optional. In Stripe, go to Developers → API keys → Create restricted key. Give it Read on Charges, Disputes and Balance, nothing else, then paste it here. We can't move money with it.</p>
-      ${st ? `<ul class="list"><li><span>Connected</span><span class="row2"><small class="${st.status === 'failed' ? 'late' : 'muted'}">${st.status === 'done' ? `Read ${day(st.at)}` : st.status === 'failed' ? `Failed: ${esc(st.error)}` : 'Reading charges…'}</small><button class="link" id="rmstripe">Disconnect</button></span></li></ul>`
-        : '<label for="fk">Restricted key</label><input class="in mono" id="fk" placeholder="rk_live_…" autocomplete="off" spellcheck="false"><button class="btn ghost" id="savestripe">Connect Stripe</button>'}</div>
-    <div class="step ${c.listed ? 'done' : ''}"><h3>4. Publish</h3><p>${c.listed ? 'You are on the board.' : 'Totals are always public once you publish.'}</p>
-      <button class="btn ${c.listed ? 'ghost' : ''}" id="pub">${c.listed ? 'Take off the board' : 'Publish'}</button></div>` : ''}
-    <div class="err" id="err" role="status">${esc(msg)}</div>
-  </div>`;
-  msg = '';
-  const fail = (e) => { $('#err').textContent = e.message; };
-  const act = (fn) => async () => { try { await fn(); connect(); } catch (e) { fail(e); } };
   $('#out').onclick = act(() => api('/api/logout', { method: 'POST' }));
-  $('#save').onclick = act(() => api('/api/company', { method: 'PUT', body: JSON.stringify({ name: $('#fn').value, what: $('#fw').value, url: $('#fu').value, show_payers: $('#fp').checked }) }));
-  if (!c) return;
-  $('#conn')?.addEventListener('click', () => wallet.state?.open());
-  $('#switch')?.addEventListener('click', async () => { await wallet.state.disconnect(); wallet.state?.open(); });
+  $('#save').onclick = act(() => api('/api/company', { method: 'PUT', body: JSON.stringify(details()) }));
   $('#addw')?.addEventListener('click', act(async () => api('/api/company/wallets', { method: 'POST', body: JSON.stringify(await signedProof(wallet.state.address)) })));
-  $('#dadd')?.addEventListener('click', act(() => api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: $('#dwa').value.trim(), dev: true }) })));
+  $('#dadd')?.addEventListener('click', act(async () => { await api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: draft.dev.trim(), dev: true }) }); draft.dev = ''; }));
   document.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', act(() => api(`/api/company/wallets/${b.dataset.rm}`, { method: 'DELETE' }))));
-  $('#savestripe')?.addEventListener('click', act(() => api('/api/company/stripe', { method: 'PUT', body: JSON.stringify({ key: $('#fk').value }) })));
+  $('#savestripe')?.addEventListener('click', act(async () => { await api('/api/company/stripe', { method: 'PUT', body: JSON.stringify({ key: draft.key.trim() }) }); draft.key = ''; }));
   $('#rmstripe')?.addEventListener('click', act(() => api('/api/company/stripe', { method: 'DELETE' })));
   $('#pub').onclick = act(() => api('/api/company/publish', { method: 'POST', body: JSON.stringify({ listed: !c.listed }) }));
-  // While history is being read, refresh the statuses.
   if (c.scanning) setTimeout(() => { if (location.hash === '#connect' && !document.activeElement?.matches('input')) connect(); }, 6000);
 }
 

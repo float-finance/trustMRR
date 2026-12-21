@@ -7,9 +7,10 @@
 //   GET    /api/nonce                         -> { nonce, issued_at }
 //   POST   /api/session { wallet, kind, message, signature }   Sign In With Solana; the wallet owns its listing
 //   POST   /api/logout
-//   GET    /api/me                            -> { wallet, company | null }               (owner view)
-//   PUT    /api/company { name, url, what, show_payers }        create or edit the listing
-//   POST   /api/company/wallets { wallet, kind, message, signature }  add a revenue wallet (signed by that wallet)
+//   GET    /api/me                            -> { wallet, email, company | null }        (owner view)
+//   PUT    /api/company { name, email, url, what, show_payers } create or edit the listing (email stays private)
+//   POST   /api/company/wallets { wallet, kind, message, signature }  add a revenue wallet (signed by that wallet;
+//                                         the signed-in wallet itself needs no second signature)
 //   DELETE /api/company/wallets/:address
 //   PUT    /api/company/stripe { key }         restricted key, stored encrypted
 //   DELETE /api/company/stripe
@@ -99,6 +100,11 @@ function proved(b) {
   const err = verifySignature(wallet, b.kind === 'siws' ? 'siws' : 'message', b.message, b.signature);
   return err ? { error: err } : { wallet, message: b.message, signature: b.signature };
 }
+
+// The latest sign-in proof per wallet, kept so the signed-in wallet can be added as a revenue wallet without
+// signing twice. Memory only: after a restart the wallet is added on its session (recorded as such).
+const signIns = new Map();
+setInterval(() => { for (const [w, v] of signIns) if (Date.now() - v.at > 3600000) signIns.delete(w); }, 600000).unref();
 
 // ---------- session cookie: base64url({ wallet, exp }) + "." + HMAC ----------
 const COOKIE = 'float_revenue';
@@ -213,6 +219,7 @@ const server = http.createServer(async (req, res) => {
         if (limited(req, 'session', 30)) return send(res, 429, { error: 'Too many sign-ins. Try again in a few minutes.' });
         const pr = proved(await readJson(req));
         if (pr.error) return send(res, 401, { error: pr.error });
+        signIns.set(pr.wallet, { message: pr.message, signature: pr.signature, at: Date.now() });
         return send(res, 200, { wallet: pr.wallet }, { 'set-cookie': setSession(pr.wallet) });
       }
       if (req.method === 'POST' && p === '/api/logout') return send(res, 200, {}, { 'set-cookie': clearSession() });
@@ -227,18 +234,20 @@ const server = http.createServer(async (req, res) => {
 
       // Owner routes
       const s = session(req);
-      if (!s && req.method === 'GET' && p === '/api/me') return send(res, 200, { wallet: null, company: null });
+      if (!s && req.method === 'GET' && p === '/api/me') return send(res, 200, { wallet: null, email: null, company: null });
       if (!s) return send(res, 401, { error: 'Sign in with your wallet first' });
       let company = await ownerCompany(s.wallet);
 
       if (req.method === 'GET' && p === '/api/me') {
-        return send(res, 200, { wallet: s.wallet, company: company ? await publicView(company) : null });
+        return send(res, 200, { wallet: s.wallet, email: company?.email ?? null, company: company ? await publicView(company) : null });
       }
       if (req.method === 'PUT' && p === '/api/company') {
         const b = await readJson(req);
         const name = clean(b.name, 60);
         if (!name) return send(res, 400, { error: 'Add your company name.' });
-        const row = { name, url: cleanUrl(b.url) || null, what: clean(b.what, 60) || null, show_payers: b.show_payers !== false, updated_at: new Date() };
+        const email = clean(b.email, 120).toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return send(res, 400, { error: 'Add a work email we can reach you at.' });
+        const row = { name, email, url: cleanUrl(b.url) || null, what: clean(b.what, 60) || null, show_payers: b.show_payers !== false, updated_at: new Date() };
         if (company) {
           [company] = await sql`UPDATE companies SET ${sql({ ...row, slug: await uniqueSlug(name, company.id) })} WHERE id = ${company.id} RETURNING *`;
         } else {
@@ -251,7 +260,10 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === 'POST' && p === '/api/company/wallets') {
         if (limited(req, 'wallet', 30)) return send(res, 429, { error: 'Too many tries. Wait a few minutes.' });
-        const pr = proved(await readJson(req));
+        const b = await readJson(req);
+        // The wallet that signed in has already proved itself: it is added with its sign-in signature.
+        const own = b.wallet === s.wallet && !b.signature && !b.dev;
+        const pr = own ? { wallet: s.wallet, ...(signIns.get(s.wallet) ?? { message: 'signed in as owner', signature: 'session' }) } : proved(b);
         if (pr.error) return send(res, 401, { error: pr.error });
         const [taken] = await sql`SELECT company_id FROM wallets WHERE address = ${pr.wallet}`;
         if (taken && taken.company_id !== company.id) return send(res, 409, { error: 'That wallet is already on another listing.' });
