@@ -3,17 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ChainMRR · Verified revenue of on-chain startups</title>
-<meta name="description" content="Revenue of on-chain startups, read from Solana wallets and Stripe.">
+<title>ChainMRR: what on-chain startups really make</title>
+<meta name="description" content="Verified revenue of on-chain startups, read from their Solana wallets and Stripe. See the leaderboard or add yours.">
+<link rel="canonical" href="https://www.justfloat.xyz/chainMRR">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- Share previews. Sites that show them need full addresses. Image source: design/og.html -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ChainMRR by Float">
+<meta property="og:url" content="https://www.justfloat.xyz/chainMRR">
+<meta property="og:title" content="ChainMRR: what on-chain startups really make">
+<meta property="og:description" content="Verified revenue of on-chain startups, read from their Solana wallets and Stripe. See the leaderboard or add yours.">
+<meta property="og:image" content="https://www.justfloat.xyz/chainMRR/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ChainMRR by Float: what on-chain startups really make">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ChainMRR: what on-chain startups really make">
+<meta name="twitter:description" content="Verified revenue of on-chain startups, read from their Solana wallets and Stripe. See the leaderboard or add yours.">
+<meta name="twitter:image" content="https://www.justfloat.xyz/chainMRR/og.png">
+<meta name="twitter:image:alt" content="ChainMRR by Float: what on-chain startups really make">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-/* VOICE work: a public league table people check and share
-   IDEA the markets page of a financial paper: ranked table, fine rules, one figure per row that matters
-   PICTURE board: the ranked table with source-split bars and 12-month sparklines; company: stacked monthly bars, on-chain vs Stripe
-   COLOUR Float's own: white ground, ink #0a0a0a for on-chain, grey #9a9a9a for Stripe, red #b42318 only for warnings
-   TYPE Inter 700 display + Inter text, JetBrains Mono only for addresses and signatures
-   LAYOUT title row with three key figures at right, table full width; phone stacks title, figures, rows as cards */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0b0b);--ink:light-dark(#0a0a0a,#f2f2f2);--t2:light-dark(#3a3a3a,#c9c9c9);--t3:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#e6e6e6,#262626);--line2:light-dark(#cfcfcf,#3a3a3a);--soft:light-dark(#f7f7f7,#151515);--chain:light-dark(#0a0a0a,#f2f2f2);--stripe:light-dark(#a3a3a3,#5f5f5f);--warn:light-dark(#b42318,#f97066)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}

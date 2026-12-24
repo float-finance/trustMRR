@@ -30,6 +30,10 @@ npm test
 
 Unit tests cover the transfer decoder, revenue rules, metrics, Stripe parsing and key encryption. `test/api.test.mjs` runs the whole flow (sign in with a real ed25519 signature → company → wallets → Stripe → scan → publish → board) against `float_revenue_test`.
 
+## Share image
+
+`web/public/og.png` (1200×630) is a screenshot of `design/og.html`. After editing it, open it in headless Chrome with `--window-size=1200,630 --screenshot=web/public/og.png`.
+
 ## Layout
 
 | File | What it does |

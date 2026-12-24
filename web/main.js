@@ -91,6 +91,7 @@ function connected(c) {
 }
 async function company(slug) {
   const c = await api(`/api/companies/${encodeURIComponent(slug)}`);
+  if (location.hash === `#c-${slug}`) document.title = `${c.name} revenue · ChainMRR`;
   const head = `<a class="back" href="#board">← Leaderboard</a>
     <section class="chead"><div><h1>${esc(c.name)}</h1><div class="chg">${esc([c.what, c.url].filter(Boolean).join(' · '))}</div>${sourcesLine(c)}</div></section>`;
   if (c.scanning && c.revenue === 0) {
@@ -269,10 +270,12 @@ async function connect() {
 }
 
 // ---------- routing ----------
+const SITE_TITLE = document.title;
 async function route() {
   const h = location.hash.slice(1);
   if (ro) { ro.disconnect(); ro = null; }
   $('#nb').classList.toggle('on', h !== 'connect');
+  document.title = h === 'connect' ? 'Get listed · ChainMRR' : SITE_TITLE;
   try {
     if (h === 'connect') await connect();
     else if (h.startsWith('c-')) await company(h.slice(2));
