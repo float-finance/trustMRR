@@ -51,7 +51,7 @@ async function board() {
     </div>
     ${LEGEND}
   </div>
-  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Company</th><th class="num">30 days</th><th class="num">MoM</th><th>Split</th><th class="num">Payers</th><th class="num">Top payer</th><th class="hide-m">12 months</th></tr></thead><tbody id="rows"></tbody></table></div>`;
+  <div class="scroll"><table class="board"><thead><tr><th>#</th><th>Company</th><th class="num">30 days</th><th class="num">MoM</th><th class="split-c">Split</th><th class="num">Payers</th><th class="num">Top payer</th><th class="hide-m">12 months</th></tr></thead><tbody id="rows"></tbody></table></div>`;
   const ranked = companies.map((c, i) => ({ c, r: i + 1 }));
   const rows = () => {
     const k = { rev: (c) => c.revenue, growth: (c) => (c.previous ? c.revenue / c.previous : 0), payers: (c) => c.payers }[sort];
@@ -59,10 +59,10 @@ async function board() {
     const shown = ranked.filter((x) => x.c.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => k(b.c) - k(a.c));
     $('#rows').innerHTML = shown.length ? shown.map(({ c, r }) => `<tr class="row" data-go="${esc(c.slug)}" tabindex="0">
       <td class="rk">${r}</td><td class="co"><b>${esc(c.name)}<span class="src">${c.has_wallets ? SOL : ''}${c.has_stripe ? STR : ''}</span></b><small>${esc(c.what ?? '')}</small></td>
-      <td class="num" data-l="30 days"><span class="rev">${money(c.revenue)}</span></td>
-      <td class="num chg" data-l="MoM">${esc(chg(c.revenue, c.previous))}</td>
-      <td data-l="Split">${split(c)}</td><td class="num" data-l="Payers">${c.payers}</td>
-      <td class="num" data-l="Top payer" style="${c.top_payer_share > 0.5 ? 'color:var(--warn)' : ''}">${pct(c.top_payer_share)}</td>
+      <td class="num rev-c"><span class="rev">${money(c.revenue)}</span></td>
+      <td class="num chg mom-c">${esc(chg(c.revenue, c.previous))}</td>
+      <td class="split-c">${split(c)}</td><td class="num pay-c">${c.payers}</td>
+      <td class="num top-c" style="${c.top_payer_share > 0.5 ? 'color:var(--warn)' : ''}">${pct(c.top_payer_share)}</td>
       <td class="hide-m">${spark(c.months)}</td></tr>`).join('')
       : `<tr><td colspan="8" class="empty">${companies.length ? `Nothing for “${esc(q)}”.` : 'No one is listed yet. <a href="#connect">Be first</a>.'}</td></tr>`;
   };
@@ -145,7 +145,7 @@ async function company(slug) {
       g += `<rect x="${x}" y="${y(m.onchain)}" width="${w}" height="${T + ih - y(m.onchain)}" fill="var(--chain)"/><rect x="${x}" y="${y(m.onchain + m.stripe)}" width="${w}" height="${y(m.onchain) - y(m.onchain + m.stripe)}" fill="var(--stripe)"/>`;
       if (W >= 520 || i % 2 === 1) g += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${monthLabel(m.month)}</text>`;
     });
-    g += `<text x="${L + 11 * bw + bw / 2}" y="${y(tots[11]) - 7}" text-anchor="end" style="fill:var(--ink);font-weight:600">${money(tots[11])}</text>`;
+    g += `<text x="${W - R - gap / 2}" y="${Math.min(y(tots[10]), y(tots[11])) - 7}" text-anchor="end" style="fill:var(--ink);font-weight:600">${money(tots[11])}</text>`;
     s.innerHTML = g;
   };
   ro = new ResizeObserver(draw);
@@ -275,6 +275,7 @@ async function route() {
   const h = location.hash.slice(1);
   if (ro) { ro.disconnect(); ro = null; }
   $('#nb').classList.toggle('on', h !== 'connect');
+  $('#nc').classList.toggle('on', h === 'connect');
   document.title = h === 'connect' ? 'Get listed · ChainMRR' : SITE_TITLE;
   try {
     if (h === 'connect') await connect();

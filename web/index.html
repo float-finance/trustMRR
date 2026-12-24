@@ -143,6 +143,34 @@ footer{border-top:1px solid var(--line);color:var(--t3);font-size:13px;padding:2
 .publish{padding:4px 0}
 .publish .btn{margin-top:8px;min-width:160px}
 .btn:disabled{opacity:.6;cursor:progress}
+/* Leaderboard: names stay on one line; the split bar gives way first */
+.board .co{min-width:170px}
+@media(max-width:900px){.board .split-c{display:none}}
+@media(max-width:600px){
+header.top .wrap{flex-wrap:nowrap;gap:12px}
+.logo{white-space:nowrap}
+nav a{white-space:nowrap;padding:9px 14px}
+nav a.on{display:none} /* one button on phones: the page you are not on */
+.head{padding:24px 0 20px}
+.tools input{width:100%}
+.seg{flex:1}.seg button{flex:1}
+.legend{width:100%}
+.board thead{display:none}
+.board,.board tbody{display:block}
+.board tr.row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;grid-template-areas:"rk co rev" "rk co mom" "rk pay top";column-gap:10px;row-gap:2px;padding:14px 0;border-bottom:1px solid var(--line)}
+.board tr:not(.row),.board tr:not(.row) td{display:block}
+.board .row td{border:0;padding:0}
+.board .rk{grid-area:rk;width:auto;padding-top:2px!important}
+.board .co{grid-area:co;min-width:0;overflow-wrap:anywhere}
+.board .rev-c{grid-area:rev}
+.board .mom-c{grid-area:mom}
+.board .pay-c,.board .top-c{color:var(--t3);font-size:13px;margin-top:4px}
+.board .pay-c{grid-area:pay;text-align:left}.board .pay-c::after{content:" payers"}
+.board .top-c{grid-area:top}.board .top-c::before{content:"Top payer "}
+.conns{grid-template-columns:minmax(0,1fr)}
+.step{padding:16px}
+.publish .btn{width:100%}
+}
 </style>
 
 </head>
