@@ -59,6 +59,7 @@ test('a company goes from sign-in to the leaderboard', async () => {
   const owner = keypair(), second = keypair();
 
   assert.equal((await call('/api/me')).body.wallet, null);
+  assert.equal((await call('/chainMRR/api/me')).body.wallet, null, 'also answers under its public path');
   assert.equal((await call('/api/company', { method: 'PUT', body: { name: 'x' } })).status, 401);
   const forged = await proof(owner);
   assert.equal((await call('/api/session', { method: 'POST', body: { ...forged, wallet: second.address } })).status, 401, 'a signature for another wallet is refused');

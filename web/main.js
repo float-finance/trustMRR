@@ -12,8 +12,9 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: '
 const monthLabel = (ym) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1, 1)); return d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }) + (m === 1 ? ` ${String(y).slice(2)}` : ''); };
 const chg = (now, prev) => { if (!prev) return ''; const d = now / prev - 1; return `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%`; };
 
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, ''); // e.g. /chainMRR
 async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', ...(opts.headers ?? {}) }, credentials: 'same-origin' });
+  const res = await fetch(BASE + path, { ...opts, headers: { 'content-type': 'application/json', ...(opts.headers ?? {}) }, credentials: 'same-origin' });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), { status: res.status });
   return body;

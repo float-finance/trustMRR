@@ -18,7 +18,7 @@
 //   GET    /api/board                          -> listed companies, ranked
 //   GET    /api/companies/:slug                -> one company's page (listed, or the owner's own)
 //
-// Env: PORT, DATABASE_URL, RPC_URL, SESSION_SECRET, KEY_SECRET, SIWS_DOMAINS, MINTS,
+// Env: PORT, BASE_PATH (default /chainMRR), DATABASE_URL, RPC_URL, SESSION_SECRET, KEY_SECRET, SIWS_DOMAINS, MINTS,
 //      SCAN_MODE=fake / STRIPE_MODE=fake / ALLOW_STRIPE_TEST=1 (local only). See README.
 
 import http from 'node:http';
@@ -37,6 +37,8 @@ import { REASONS } from './lib/metrics.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(HERE, 'dist');
 const PORT = Number(process.env.PORT ?? 4960);
+// The path the site lives under (justfloat.xyz/chainMRR, proxied by the website). Requests with or without it work.
+const BASE_PATH = (process.env.BASE_PATH ?? '/chainMRR').replace(/\/$/, '');
 const PROD = process.env.NODE_ENV === 'production';
 const SECURE = PROD;
 const SESSION_SECRET = process.env.SESSION_SECRET || (PROD ? null : crypto.randomBytes(32).toString('hex'));
@@ -109,9 +111,9 @@ const COOKIE = 'chainmrr';
 const hmac = (s) => crypto.createHmac('sha256', SESSION_SECRET).update(s).digest('base64url');
 const setSession = (wallet) => {
   const body = Buffer.from(JSON.stringify({ wallet, exp: Date.now() + 14 * 864e5 })).toString('base64url');
-  return `${COOKIE}=${body}.${hmac(body)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${14 * 86400}${SECURE ? '; Secure' : ''}`;
+  return `${COOKIE}=${body}.${hmac(body)}; Path=${BASE_PATH || '/'}; HttpOnly; SameSite=Lax; Max-Age=${14 * 86400}${SECURE ? '; Secure' : ''}`;
 };
-const clearSession = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${SECURE ? '; Secure' : ''}`;
+const clearSession = () => `${COOKIE}=; Path=${BASE_PATH || '/'}; HttpOnly; SameSite=Lax; Max-Age=0${SECURE ? '; Secure' : ''}`;
 function session(req) {
   const raw = (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
   const [body, sig] = (raw ?? '').split('.');
@@ -134,7 +136,7 @@ async function readJson(req) {
 }
 const hits = new Map();
 function limited(req, key, max) {
-  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+  const ip = String(req.headers['x-vercel-forwarded-for'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
   const k = `${key}|${ip}`, now = Date.now(), h = hits.get(k);
   if (!h || now - h.start > 10 * 60000) { hits.set(k, { start: now, n: 1 }); return false; }
   return ++h.n > max;
@@ -203,6 +205,7 @@ async function ownerCompany(wallet) {
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (BASE_PATH && (url.pathname === BASE_PATH || url.pathname.startsWith(`${BASE_PATH}/`))) url.pathname = url.pathname.slice(BASE_PATH.length) || '/';
   const p = url.pathname;
   try {
     if (p.startsWith('/api/')) {
@@ -342,7 +345,7 @@ const kick = () => setImmediate(work);
 setInterval(work, 60000).unref();
 
 server.listen(PORT, () => {
-  console.log(`ChainMRR on http://localhost:${PORT}`);
+  console.log(`ChainMRR on http://localhost:${PORT}${BASE_PATH}`);
   console.log(`scans: ${process.env.SCAN_MODE === 'fake' ? 'fake' : process.env.RPC_URL ? 'RPC_URL' : 'public mainnet RPC (slow)'} · stripe: ${process.env.STRIPE_MODE === 'fake' ? 'fake' : 'live API'}`);
   kick();
 });

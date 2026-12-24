@@ -20,7 +20,7 @@ DATABASE_URL=postgres://localhost/float_revenue npm run seed   # sample companie
 DATABASE_URL=postgres://localhost/float_revenue SCAN_MODE=fake STRIPE_MODE=fake ALLOW_STRIPE_TEST=1 npm start
 ```
 
-Open http://localhost:4960. Signing in needs a Solana wallet app (Phantom, Backpack…) in the browser. `npm run dev` runs Vite with hot reload and forwards `/api` to the server.
+Open http://localhost:4960/chainMRR (the path is `BASE_PATH`; live, justfloat.xyz/chainMRR is proxied here by the website). Signing in needs a Solana wallet app (Phantom, Backpack…) in the browser. `npm run dev` runs Vite with hot reload and forwards `/api` to the server.
 
 ## Tests
 
