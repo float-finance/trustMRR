@@ -154,8 +154,8 @@ async function company(slug) {
 // One form: company details, then "Prove your revenue" (connectors), then Publish. Publishing asks the
 // connected wallet to sign once: that signature signs in, and that wallet owns the listing and is its
 // first revenue wallet. After that the same page manages the listing.
-let me = null, devLogin = false;
-const draft = { name: '', email: '', url: '', what: '', show_payers: true, key: '', dev: '' };
+let me = null;
+const draft = { name: '', email: '', url: '', what: '', show_payers: true, key: '' };
 const field = (id, label, value, attrs = '', hint = '') => `<label for="${id}">${label}</label><input class="in" id="${id}" value="${esc(value)}" ${attrs}>${hint ? `<small class="hint">${hint}</small>` : ''}`;
 const KEY_HINT = 'In Stripe: Developers → API keys → Create restricted key. Give it Read on Charges, Disputes and Balance, nothing else.';
 
@@ -171,13 +171,10 @@ function statusText(s, what) {
 }
 
 async function connect() {
-  devLogin = (await api('/api/nonce')).dev_login;
   me = await api('/api/me');
   const c = me.company;
   if (c) { draft.name = c.name; draft.url = c.url ?? ''; draft.what = c.what ?? ''; draft.show_payers = c.show_payers; draft.email = me.email ?? ''; }
   const addr = wallet.state?.address;
-  const devBox = (id, extra = '') => (devLogin ? `<details class="dev"><summary>Testing only: use an address instead of a wallet app</summary>
-    <input class="in mono" id="${id}" value="${esc(draft.dev)}" placeholder="Any Solana address"><small class="hint">Local testing. Not on the live site.</small>${extra}</details>` : '');
 
   // Solana card
   let sol;
@@ -185,13 +182,11 @@ async function connect() {
     sol = addr
       ? `<p class="ok">Connected <span class="mono">${esc(short(addr))}</span> · <button class="link" id="switch">Change</button></p>`
       : '<button class="btn ghost" id="conn">Connect wallet</button>';
-    sol += devBox('dw');
   } else {
     const rows = c.sources.wallets.map((x) => `<li><span class="mono">${esc(short(x.address))}</span><span class="row2"><small class="${x.status === 'failed' ? 'late' : 'muted'}">${statusText(x, 'history')}</small><button class="link" data-rm="${esc(x.address)}">Remove</button></span></li>`).join('');
     const canAdd = addr && !c.sources.wallets.some((x) => x.address === addr);
     sol = `<ul class="list">${rows}</ul>
-      ${addr ? (canAdd ? `<button class="btn ghost" id="addw">Add ${esc(short(addr))}</button>` : '<p class="hint">To add another wallet, switch accounts in your wallet app.</p>') : '<button class="btn ghost" id="conn">Add another wallet</button>'}
-      ${devBox('dwa', '<button class="btn ghost" id="dadd" type="button">Add test address</button>')}`;
+      ${addr ? (canAdd ? `<button class="btn ghost" id="addw">Add ${esc(short(addr))}</button>` : '<p class="hint">To add another wallet, switch accounts in your wallet app.</p>') : '<button class="btn ghost" id="conn">Add another wallet</button>'}`;
   }
 
   // Stripe card
@@ -229,7 +224,7 @@ async function connect() {
 
   const fail = (e) => { $('#err').textContent = e.message; };
   const bind = (id, k, prop = 'value') => $(`#${id}`)?.addEventListener('input', (e) => { draft[k] = e.target[prop]; });
-  bind('fn', 'name'); bind('fe', 'email'); bind('fu', 'url'); bind('fw', 'what'); bind('fk', 'key'); bind('dw', 'dev'); bind('dwa', 'dev');
+  bind('fn', 'name'); bind('fe', 'email'); bind('fu', 'url'); bind('fw', 'what'); bind('fk', 'key');
   $('#fp').addEventListener('change', (e) => { draft.show_payers = e.target.checked; });
   const details = () => ({ name: draft.name, email: draft.email, url: draft.url, what: draft.what, show_payers: draft.show_payers });
   const act = (fn) => async (e) => { e?.preventDefault(); try { await fn(); await connect(); } catch (err) { fail(err); } };
@@ -243,12 +238,11 @@ async function connect() {
       const btn = $('#go');
       if (!draft.name.trim()) return fail(new Error('Add your company name.'));
       if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(draft.email.trim())) return fail(new Error('Add a work email we can reach you at.'));
-      const dev = devLogin && draft.dev.trim();
-      const owner = dev || addr;
+      const owner = addr;
       if (!owner) return fail(new Error('Connect your Solana wallet first. It signs to prove the listing is yours.'));
-      btn.disabled = true; btn.textContent = dev ? 'Publishing…' : 'Check your wallet…';
+      btn.disabled = true; btn.textContent = 'Check your wallet…';
       try {
-        if (me.wallet !== owner) await api('/api/session', { method: 'POST', body: JSON.stringify(dev ? { wallet: owner, dev: true } : await signedProof(owner)) });
+        if (me.wallet !== owner) await api('/api/session', { method: 'POST', body: JSON.stringify(await signedProof(owner)) });
         btn.textContent = 'Publishing…';
         const co = await api('/api/company', { method: 'PUT', body: JSON.stringify(details()) });
         await api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: owner }) });
@@ -257,7 +251,7 @@ async function connect() {
           catch (err) { await connect(); return fail(new Error(`Stripe: ${err.message} Fix the key, or remove it, then publish.`)); }
         }
         await api('/api/company/publish', { method: 'POST', body: JSON.stringify({ listed: true }) });
-        draft.key = ''; draft.dev = '';
+        draft.key = '';
         location.hash = `c-${co.slug}`;
       } catch (err) { btn.disabled = false; btn.textContent = 'Publish'; fail(err); }
     });
@@ -266,7 +260,6 @@ async function connect() {
   $('#out').onclick = act(() => api('/api/logout', { method: 'POST' }));
   $('#save').onclick = act(() => api('/api/company', { method: 'PUT', body: JSON.stringify(details()) }));
   $('#addw')?.addEventListener('click', act(async () => api('/api/company/wallets', { method: 'POST', body: JSON.stringify(await signedProof(wallet.state.address)) })));
-  $('#dadd')?.addEventListener('click', act(async () => { await api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: draft.dev.trim(), dev: true }) }); draft.dev = ''; }));
   document.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', act(() => api(`/api/company/wallets/${b.dataset.rm}`, { method: 'DELETE' }))));
   $('#savestripe')?.addEventListener('click', act(async () => { await api('/api/company/stripe', { method: 'PUT', body: JSON.stringify({ key: draft.key.trim() }) }); draft.key = ''; }));
   $('#rmstripe')?.addEventListener('click', act(() => api('/api/company/stripe', { method: 'DELETE' })));

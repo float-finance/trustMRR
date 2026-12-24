@@ -33,7 +33,7 @@ function Bridge() {
     // so a signature can't be replayed from somewhere else. Fall back to a plain signed message.
     async prove({ nonce, issued_at, fallbackMessage }) {
       if (w.signIn) {
-        const out = await w.signIn({ domain: location.host, address, statement: 'Sign in to Float verified revenue. This proves you own this wallet. It moves no funds.', uri: location.origin + location.pathname, version: '1', chainId: 'mainnet', nonce, issuedAt: issued_at });
+        const out = await w.signIn({ domain: location.host, address, statement: 'Sign in to ChainMRR. This proves you own this wallet. It moves no funds.', uri: location.origin + location.pathname, version: '1', chainId: 'mainnet', nonce, issuedAt: issued_at });
         if (out.account.address !== address) throw new Error('The wallet signed with a different account.');
         return { kind: 'siws', message: new TextDecoder().decode(out.signedMessage), signature: out.signature };
       }

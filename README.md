@@ -1,6 +1,6 @@
-# Float verified revenue
+# ChainMRR
 
-A public leaderboard of on-chain startups' revenue, read from their Solana wallets and Stripe.
+By Float. A public leaderboard of on-chain startups' revenue, read from their Solana wallets and Stripe.
 
 - **Sign in with Solana.** The first wallet that signs in owns the listing.
 - **Wallets.** Each revenue wallet must sign once to prove it belongs to the company. We read 12 months of USDC/USDT history, then keep it current daily.
@@ -17,10 +17,10 @@ createdb float_revenue && createdb float_revenue_test
 npm install
 npm run build
 DATABASE_URL=postgres://localhost/float_revenue npm run seed   # sample companies (local only)
-DATABASE_URL=postgres://localhost/float_revenue SCAN_MODE=fake STRIPE_MODE=fake ALLOW_STRIPE_TEST=1 DEV_LOGIN=1 npm start
+DATABASE_URL=postgres://localhost/float_revenue SCAN_MODE=fake STRIPE_MODE=fake ALLOW_STRIPE_TEST=1 npm start
 ```
 
-Open http://localhost:4960. `DEV_LOGIN=1` adds a sign-in by address (no wallet needed); it is off in production. `npm run dev` runs Vite with hot reload and forwards `/api` to the server.
+Open http://localhost:4960. Signing in needs a Solana wallet app (Phantom, Backpack…) in the browser. `npm run dev` runs Vite with hot reload and forwards `/api` to the server.
 
 ## Tests
 

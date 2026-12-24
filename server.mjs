@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Float verified revenue: serves the page (dist/) and the API, and runs wallet scans and Stripe syncs.
+// ChainMRR (by Float): serves the page (dist/) and the API, and runs wallet scans and Stripe syncs.
 //
 //   DATABASE_URL=postgres://localhost/float_revenue node server.mjs   -> http://localhost:4960
 //
@@ -19,7 +19,7 @@
 //   GET    /api/companies/:slug                -> one company's page (listed, or the owner's own)
 //
 // Env: PORT, DATABASE_URL, RPC_URL, SESSION_SECRET, KEY_SECRET, SIWS_DOMAINS, MINTS,
-//      SCAN_MODE=fake / STRIPE_MODE=fake / ALLOW_STRIPE_TEST=1 / DEV_LOGIN=1 (local only). See README.
+//      SCAN_MODE=fake / STRIPE_MODE=fake / ALLOW_STRIPE_TEST=1 (local only). See README.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -38,7 +38,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(HERE, 'dist');
 const PORT = Number(process.env.PORT ?? 4960);
 const PROD = process.env.NODE_ENV === 'production';
-const DEV_LOGIN = process.env.DEV_LOGIN === '1' && !PROD;
 const SECURE = PROD;
 const SESSION_SECRET = process.env.SESSION_SECRET || (PROD ? null : crypto.randomBytes(32).toString('hex'));
 if (!SESSION_SECRET) throw new Error('SESSION_SECRET is not set');
@@ -49,7 +48,7 @@ await migrate(sql);
 
 // ---------- Sign In With Solana ----------
 const SIWS_DOMAINS = new Set((process.env.SIWS_DOMAINS ?? `localhost:${PORT},localhost:5173`).split(',').map((d) => d.trim()).filter(Boolean));
-const MESSAGE_HEADER = 'Float verified revenue';
+const MESSAGE_HEADER = 'ChainMRR';
 const nonces = new Map(); // nonce -> issued at (ms)
 function newNonce() {
   const now = Date.now();
@@ -92,11 +91,10 @@ function verifySignature(wallet, kind, message, signatureB64) {
   nonces.delete(nonce);
   return null;
 }
-// A wallet proof from the page: a real signature, or (DEV_LOGIN only) { dev: true }.
+// A wallet proof from the page: always a real signature.
 function proved(b) {
   const wallet = String(b.wallet ?? '').trim();
   if (!isAddress(wallet)) return { error: 'Not a Solana wallet address' };
-  if (DEV_LOGIN && b.dev === true) return { wallet, message: 'dev', signature: 'dev' };
   const err = verifySignature(wallet, b.kind === 'siws' ? 'siws' : 'message', b.message, b.signature);
   return err ? { error: err } : { wallet, message: b.message, signature: b.signature };
 }
@@ -107,7 +105,7 @@ const signIns = new Map();
 setInterval(() => { for (const [w, v] of signIns) if (Date.now() - v.at > 3600000) signIns.delete(w); }, 600000).unref();
 
 // ---------- session cookie: base64url({ wallet, exp }) + "." + HMAC ----------
-const COOKIE = 'float_revenue';
+const COOKIE = 'chainmrr';
 const hmac = (s) => crypto.createHmac('sha256', SESSION_SECRET).update(s).digest('base64url');
 const setSession = (wallet) => {
   const body = Buffer.from(JSON.stringify({ wallet, exp: Date.now() + 14 * 864e5 })).toString('base64url');
@@ -213,7 +211,7 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === 'GET' && p === '/api/nonce') {
         if (limited(req, 'nonce', 120)) return send(res, 429, { error: 'Too many requests. Try again in a few minutes.' });
-        return send(res, 200, { ...newNonce(), header: MESSAGE_HEADER, dev_login: DEV_LOGIN });
+        return send(res, 200, { ...newNonce(), header: MESSAGE_HEADER });
       }
       if (req.method === 'POST' && p === '/api/session') {
         if (limited(req, 'session', 30)) return send(res, 429, { error: 'Too many sign-ins. Try again in a few minutes.' });
@@ -262,7 +260,7 @@ const server = http.createServer(async (req, res) => {
         if (limited(req, 'wallet', 30)) return send(res, 429, { error: 'Too many tries. Wait a few minutes.' });
         const b = await readJson(req);
         // The wallet that signed in has already proved itself: it is added with its sign-in signature.
-        const own = b.wallet === s.wallet && !b.signature && !b.dev;
+        const own = b.wallet === s.wallet && !b.signature;
         const pr = own ? { wallet: s.wallet, ...(signIns.get(s.wallet) ?? { message: 'signed in as owner', signature: 'session' }) } : proved(b);
         if (pr.error) return send(res, 401, { error: pr.error });
         const [taken] = await sql`SELECT company_id FROM wallets WHERE address = ${pr.wallet}`;
@@ -344,7 +342,7 @@ const kick = () => setImmediate(work);
 setInterval(work, 60000).unref();
 
 server.listen(PORT, () => {
-  console.log(`Float verified revenue on http://localhost:${PORT}`);
-  console.log(`scans: ${process.env.SCAN_MODE === 'fake' ? 'fake' : process.env.RPC_URL ? 'RPC_URL' : 'public mainnet RPC (slow)'} · stripe: ${process.env.STRIPE_MODE === 'fake' ? 'fake' : 'live API'}${DEV_LOGIN ? ' · DEV_LOGIN on' : ''}`);
+  console.log(`ChainMRR on http://localhost:${PORT}`);
+  console.log(`scans: ${process.env.SCAN_MODE === 'fake' ? 'fake' : process.env.RPC_URL ? 'RPC_URL' : 'public mainnet RPC (slow)'} · stripe: ${process.env.STRIPE_MODE === 'fake' ? 'fake' : 'live API'}`);
   kick();
 });

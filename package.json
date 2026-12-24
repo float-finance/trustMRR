@@ -1,7 +1,7 @@
 {
-  "name": "float-verified-revenue",
+  "name": "chainmrr",
   "private": true,
-  "description": "Float verified revenue: a public leaderboard of revenue read from Solana wallets and Stripe.",
+  "description": "ChainMRR by Float: a public leaderboard of revenue read from Solana wallets and Stripe.",
   "type": "module",
   "engines": {
     "node": ">=20"

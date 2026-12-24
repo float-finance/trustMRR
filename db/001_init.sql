@@ -1,4 +1,4 @@
--- Float verified revenue: companies, the wallets and Stripe account they connect, and the raw money
+-- ChainMRR: companies, the wallets and Stripe account they connect, and the raw money
 -- facts read from them. Totals are computed from these facts at read time (lib/metrics.mjs), so a rule
 -- change never needs a rescan.
 
