@@ -121,4 +121,33 @@ test('a company goes from sign-in to the leaderboard', async () => {
   await call('/api/company', { method: 'PUT', body: { name: 'Acme Payments', email: 'other@example.com' } });
   assert.equal((await call('/api/me')).body.company.slug, 'acme-payments-2');
   assert.equal((await call('/api/company/wallets', { method: 'POST', body: await proof(second) })).status, 409);
+
+  // Pasted addresses: accepted unsigned, can't take a signed wallet, and lose to a signature.
+  const add = (wallet) => call('/api/company/wallets', { method: 'POST', body: { wallet, address_only: true } });
+  const treasury = keypair(), otherCookie = cookie;
+  assert.equal((await add('not-an-address')).status, 400);
+  assert.equal((await add('z'.repeat(44))).status, 400, 'right letters, wrong length');
+  assert.equal((await add(second.address)).status, 409, 'a pasted address cannot take a signed wallet');
+  const added = await add(treasury.address);
+  assert.equal(added.status, 200);
+  assert.equal(added.body.sources.wallets.find((w) => w.address === treasury.address).signed, false);
+  assert.equal((await add(other.address)).body.sources.wallets.find((w) => w.address === other.address).signed, true, 'the signed-in wallet counts as signed');
+  await call('/api/company/publish', { method: 'POST', body: { listed: true } });
+  let row;
+  for (let i = 0; i < 40 && !row; i++) { row = (await call('/api/board')).body.companies.find((x) => x.slug === 'acme-payments-2'); if (!row) await sleep(250); }
+  assert.equal(row.unsigned, true, 'the board says so');
+
+  const real = keypair();
+  cookie = '';
+  await call('/api/session', { method: 'POST', body: await proof(real) });
+  await call('/api/company', { method: 'PUT', body: { name: 'Real Owner', email: 'real@example.com' } });
+  assert.equal((await add(treasury.address)).status, 409, 'pasting does not move it');
+  const claimed = await call('/api/company/wallets', { method: 'POST', body: await proof(treasury) });
+  assert.equal(claimed.body.sources.wallets.find((w) => w.address === treasury.address).signed, true, 'signing claims it');
+  const mine = keypair();
+  await add(mine.address);
+  const verified = await call('/api/company/wallets', { method: 'POST', body: await proof(mine) });
+  assert.equal(verified.body.sources.wallets.find((w) => w.address === mine.address).signed, true, 'signing later verifies it');
+  cookie = otherCookie;
+  assert.ok(!(await call('/api/me')).body.company.sources.wallets.some((w) => w.address === treasury.address), 'and it leaves the other listing');
 });

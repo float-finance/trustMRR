@@ -58,7 +58,7 @@ async function board() {
     document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.s === sort));
     const shown = ranked.filter((x) => x.c.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => k(b.c) - k(a.c));
     $('#rows').innerHTML = shown.length ? shown.map(({ c, r }) => `<tr class="row" data-go="${esc(c.slug)}" tabindex="0">
-      <td class="rk">${r}</td><td class="co"><b>${esc(c.name)}<span class="src">${c.has_wallets ? SOL : ''}${c.has_stripe ? STR : ''}</span></b><small>${esc(c.what ?? '')}</small></td>
+      <td class="rk">${r}</td><td class="co"><b>${esc(c.name)}<span class="src">${c.has_wallets ? SOL : ''}${c.has_stripe ? STR : ''}</span></b><small>${esc([c.what, c.unsigned ? 'unsigned wallet' : ''].filter(Boolean).join(' · '))}</small></td>
       <td class="num rev-c"><span class="rev">${money(c.revenue)}</span></td>
       <td class="num chg mom-c">${esc(chg(c.revenue, c.previous))}</td>
       <td class="split-c">${split(c)}</td><td class="num pay-c">${c.payers}</td>
@@ -85,7 +85,7 @@ function sourcesLine(c) {
 function connected(c) {
   const when = (s) => (s.status === 'failed' ? `<small class="late">Sync failed</small>` : s.status !== 'done' ? '<small>Syncing</small>'
     : `<small class="${Date.now() - Date.parse(s.at) > 7 * 864e5 ? 'late' : ''}">Synced ${day(s.at)}</small>`);
-  const items = c.sources.wallets.map((w) => `<li><span>${SOL} <span class="mono">${esc(short(w.address))}</span></span>${when(w)}</li>`);
+  const items = c.sources.wallets.map((w) => `<li><span>${SOL} <span class="mono">${esc(short(w.address))}</span>${w.signed ? '' : ' <small title="Added by address. Its owner has not signed.">unsigned</small>'}</span>${when(w)}</li>`);
   if (c.sources.stripe) items.push(`<li><span>${STR} Stripe</span>${when(c.sources.stripe)}</li>`);
   return `<ul class="cov">${items.join('') || '<li><small>Nothing connected.</small></li>'}</ul>`;
 }
@@ -157,10 +157,12 @@ async function company(slug) {
 // connected wallet to sign once: that signature signs in, and that wallet owns the listing and is its
 // first revenue wallet. After that the same page manages the listing.
 let me = null;
-const draft = { name: '', email: '', url: '', what: '', show_payers: true, key: '' };
+const draft = { name: '', email: '', url: '', what: '', show_payers: true, key: '', addr: '', addrs: [] };
 const field = (id, label, value, attrs = '', hint = '') => `<label for="${id}">${label}</label><input class="in" id="${id}" value="${esc(value)}" ${attrs}>${hint ? `<small class="hint">${hint}</small>` : ''}`;
 const KEY_HINT = 'In Stripe: Developers → API keys → Create restricted key. Give it Read on Charges, Disputes and Balance, nothing else.';
 
+const looksLikeAddress = (v) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v);
+const addAddress = (a) => api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: a, address_only: true }) });
 async function signedProof(addr) {
   const n = await api('/api/nonce');
   const fallbackMessage = [n.header, `wallet: ${addr}`, `nonce: ${n.nonce}`, `issued_at: ${n.issued_at}`, 'This proves you own this wallet. It moves no funds.'].join('\n');
@@ -178,18 +180,23 @@ async function connect() {
   if (c) { draft.name = c.name; draft.url = c.url ?? ''; draft.what = c.what ?? ''; draft.show_payers = c.show_payers; draft.email = me.email ?? ''; }
   const addr = wallet.state?.address;
 
-  // Solana card
+  // Solana card: connect a wallet, or paste an address (counted, but shown as unsigned)
+  const paste = `<label for="fa">Or paste a wallet address</label><div class="paste"><input class="in mono" id="fa" value="${esc(draft.addr)}" placeholder="Solana address" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn ghost" id="adda" type="button">Add</button></div>
+    <small class="hint">Shows as unsigned until that wallet signs.</small>`;
   let sol;
   if (!c) {
     sol = addr
       ? `<p class="ok">Connected <span class="mono">${esc(short(addr))}</span> · <button class="link" id="switch">Change</button></p>`
       : '<button class="btn ghost" id="conn">Connect wallet</button>';
+    if (draft.addrs.length) sol += `<ul class="list">${draft.addrs.map((a) => `<li><span class="mono">${esc(short(a))}</span><span class="row2"><small class="muted">Unsigned</small><button class="link" type="button" data-drop="${esc(a)}">Remove</button></span></li>`).join('')}</ul>`;
   } else {
-    const rows = c.sources.wallets.map((x) => `<li><span class="mono">${esc(short(x.address))}</span><span class="row2"><small class="${x.status === 'failed' ? 'late' : 'muted'}">${statusText(x, 'history')}</small><button class="link" data-rm="${esc(x.address)}">Remove</button></span></li>`).join('');
-    const canAdd = addr && !c.sources.wallets.some((x) => x.address === addr);
+    const rows = c.sources.wallets.map((x) => `<li><span><span class="mono">${esc(short(x.address))}</span>${x.signed ? '' : ' <small class="muted">unsigned</small>'}</span><span class="row2"><small class="${x.status === 'failed' ? 'late' : 'muted'}">${statusText(x, 'history')}</small><button class="link" data-rm="${esc(x.address)}">Remove</button></span></li>`).join('');
+    const mine = c.sources.wallets.find((x) => x.address === addr);
+    const canAdd = addr && !mine?.signed;
     sol = `<ul class="list">${rows}</ul>
-      ${addr ? (canAdd ? `<button class="btn ghost" id="addw">Add ${esc(short(addr))}</button>` : '<p class="hint">To add another wallet, switch accounts in your wallet app.</p>') : '<button class="btn ghost" id="conn">Add another wallet</button>'}`;
+      ${addr ? (canAdd ? `<button class="btn ghost" id="addw">${mine ? 'Sign for' : 'Add'} ${esc(short(addr))}</button>` : '<p class="hint">To add another wallet, switch accounts in your wallet app.</p>') : '<button class="btn ghost" id="conn">Connect a wallet</button>'}`;
   }
+  sol += paste;
 
   // Stripe card
   const st = c?.sources.stripe;
@@ -226,13 +233,24 @@ async function connect() {
 
   const fail = (e) => { $('#err').textContent = e.message; };
   const bind = (id, k, prop = 'value') => $(`#${id}`)?.addEventListener('input', (e) => { draft[k] = e.target[prop]; });
-  bind('fn', 'name'); bind('fe', 'email'); bind('fu', 'url'); bind('fw', 'what'); bind('fk', 'key');
+  bind('fn', 'name'); bind('fe', 'email'); bind('fu', 'url'); bind('fw', 'what'); bind('fk', 'key'); bind('fa', 'addr');
   $('#fp').addEventListener('change', (e) => { draft.show_payers = e.target.checked; });
   const details = () => ({ name: draft.name, email: draft.email, url: draft.url, what: draft.what, show_payers: draft.show_payers });
   const act = (fn) => async (e) => { e?.preventDefault(); try { await fn(); await connect(); } catch (err) { fail(err); } };
 
   $('#conn')?.addEventListener('click', (e) => { e.preventDefault(); wallet.state?.open(); });
   $('#switch')?.addEventListener('click', async (e) => { e.preventDefault(); await wallet.state.disconnect(); wallet.state?.open(); });
+
+  const addPasted = async () => {
+    const a = draft.addr.trim();
+    if (!looksLikeAddress(a)) throw new Error('That is not a Solana wallet address.');
+    if (c) await addAddress(a);
+    else if (a !== addr && !draft.addrs.includes(a)) draft.addrs.push(a);
+    draft.addr = '';
+  };
+  $('#adda').addEventListener('click', act(addPasted));
+  $('#fa').addEventListener('keydown', (e) => { if (e.key === 'Enter') act(addPasted)(e); });
+  document.querySelectorAll('[data-drop]').forEach((b) => b.addEventListener('click', act(async () => { draft.addrs = draft.addrs.filter((a) => a !== b.dataset.drop); })));
 
   if (!c) {
     $('#form').addEventListener('submit', async (e) => {
@@ -241,13 +259,18 @@ async function connect() {
       if (!draft.name.trim()) return fail(new Error('Add your company name.'));
       if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(draft.email.trim())) return fail(new Error('Add a work email we can reach you at.'));
       const owner = addr;
-      if (!owner) return fail(new Error('Connect your Solana wallet first. It signs to prove the listing is yours.'));
+      if (!owner) return fail(new Error('Connect a wallet to sign for this listing. A pasted address can’t sign.'));
+      if (draft.addr.trim()) { try { await addPasted(); } catch (err) { return fail(err); } }
       btn.disabled = true; btn.textContent = 'Check your wallet…';
       try {
         if (me.wallet !== owner) await api('/api/session', { method: 'POST', body: JSON.stringify(await signedProof(owner)) });
         btn.textContent = 'Publishing…';
         const co = await api('/api/company', { method: 'PUT', body: JSON.stringify(details()) });
         await api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: owner }) });
+        const failed = [];
+        for (const a of draft.addrs) await addAddress(a).catch((err) => failed.push(`${short(a)}: ${err.message}`));
+        draft.addrs = [];
+        if (failed.length) { await connect(); return fail(new Error(`Not added. ${failed.join(' ')} Your listing is saved but not published yet.`)); }
         if (draft.key.trim()) {
           try { await api('/api/company/stripe', { method: 'PUT', body: JSON.stringify({ key: draft.key.trim() }) }); }
           catch (err) { await connect(); return fail(new Error(`Stripe: ${err.message} Fix the key, or remove it, then publish.`)); }

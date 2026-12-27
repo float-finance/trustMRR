@@ -11,6 +11,7 @@
 //   PUT    /api/company { name, email, url, what, show_payers } create or edit the listing (email stays private)
 //   POST   /api/company/wallets { wallet, kind, message, signature }  add a revenue wallet (signed by that wallet;
 //                                         the signed-in wallet itself needs no second signature)
+//   POST   /api/company/wallets { wallet, address_only: true }  add a pasted address: counted, shown as unsigned
 //   DELETE /api/company/wallets/:address
 //   PUT    /api/company/stripe { key }         restricted key, stored encrypted
 //   DELETE /api/company/stripe
@@ -170,7 +171,7 @@ async function publicView(company) {
     revenue: m.revenue, onchain: m.onchain, stripe: m.stripe, previous: m.previous, recurring: m.recurring,
     payers: m.payers, top_payer_share: m.top_payer_share, months: m.months,
     sources: {
-      wallets: wallets.map((w) => ({ address: w.address, ...syncState(w), truncated: w.truncated })),
+      wallets: wallets.map((w) => ({ address: w.address, signed: w.signed, ...syncState(w), truncated: w.truncated })),
       stripe: stripe ? { connected: true, ...syncState(stripe) } : null,
     },
     payments: latest, onchain_payments_30d: countedThisWindow,
@@ -188,7 +189,7 @@ async function board() {
     if (scanning && m.revenue === 0) continue; // first scan still running: nothing to rank yet
     rows.push({ slug: c.slug, name: c.name, what: c.what, revenue: m.revenue, onchain: m.onchain, stripe: m.stripe, previous: m.previous,
       payers: m.payers, top_payer_share: m.top_payer_share, months: m.months.map((x) => round2(x.onchain + x.stripe)),
-      has_wallets: wallets.length > 0, has_stripe: !!stripe });
+      has_wallets: wallets.length > 0, unsigned: wallets.some((w) => !w.signed), has_stripe: !!stripe });
   }
   rows.sort((a, b) => b.revenue - a.revenue);
   boardCache = { at: Date.now(), rows };
@@ -263,10 +264,22 @@ const server = http.createServer(async (req, res) => {
         if (limited(req, 'wallet', 30)) return send(res, 429, { error: 'Too many tries. Wait a few minutes.' });
         const b = await readJson(req);
         // The wallet that signed in has already proved itself: it is added with its sign-in signature.
-        const own = b.wallet === s.wallet && !b.signature;
-        const pr = own ? { wallet: s.wallet, ...(signIns.get(s.wallet) ?? { message: 'signed in as owner', signature: 'session' }) } : proved(b);
+        const own = String(b.wallet ?? '').trim() === s.wallet && !b.signature;
+        const typed = String(b.wallet ?? '').trim();
+        const pasted = b.address_only === true && typed !== s.wallet;
+        if (pasted && (!isAddress(typed) || base58Decode(typed).length !== 32)) return send(res, 400, { error: 'That is not a Solana wallet address.' });
+        const pr = pasted ? { wallet: typed, message: null, signature: null } : own ? { wallet: s.wallet, ...(signIns.get(s.wallet) ?? { message: 'signed in as owner', signature: 'session' }) } : proved(b);
         if (pr.error) return send(res, 401, { error: pr.error });
-        const [taken] = await sql`SELECT company_id FROM wallets WHERE address = ${pr.wallet}`;
+        let [taken] = await sql`SELECT id, company_id, proof_signature FROM wallets WHERE address = ${pr.wallet}`;
+        // A signature beats a pasted address: it verifies this company's own, or takes it off another listing.
+        if (taken && !taken.proof_signature && pr.signature) {
+          if (taken.company_id === company.id) {
+            await sql`UPDATE wallets SET proof_message = ${pr.message}, proof_signature = ${pr.signature}, verified_at = now() WHERE id = ${taken.id}`;
+          } else {
+            await sql`DELETE FROM wallets WHERE id = ${taken.id} AND proof_signature IS NULL`; // its transfers go with it
+            taken = undefined;
+          }
+        }
         if (taken && taken.company_id !== company.id) return send(res, 409, { error: 'That wallet is already on another listing.' });
         if (!taken) {
           const [{ n }] = await sql`SELECT count(*)::int AS n FROM wallets WHERE company_id = ${company.id}`;
