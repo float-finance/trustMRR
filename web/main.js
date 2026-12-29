@@ -159,7 +159,7 @@ async function company(slug) {
 let me = null;
 const draft = { name: '', email: '', url: '', what: '', show_payers: true, key: '', addr: '', addrs: [] };
 const field = (id, label, value, attrs = '', hint = '') => `<label for="${id}">${label}</label><input class="in" id="${id}" value="${esc(value)}" ${attrs}>${hint ? `<small class="hint">${hint}</small>` : ''}`;
-const KEY_HINT = 'In Stripe: Developers → API keys → Create restricted key. Give it Read on Charges, Disputes and Balance, nothing else.';
+const KEY_HINT = 'Read-only key. In Stripe: Developers → API keys → Create restricted key.<br>Set to <b>Read</b>: Charges, Refunds, Disputes, Balance. Everything else: None.';
 
 const looksLikeAddress = (v) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v);
 const addAddress = (a) => api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: a, address_only: true }) });
@@ -225,8 +225,8 @@ async function connect() {
       </div>
     </div>
     <div class="publish">
-      ${c ? `<p class="hint">${c.listed ? 'You are on the board.' : 'Not on the board yet.'}</p><button class="btn ${c.listed ? 'ghost' : ''}" id="pub" type="button">${c.listed ? 'Take off the board' : 'Publish'}</button>`
-        : '<p class="hint">Publishing asks your wallet to sign once. It moves no funds. That wallet owns this listing.</p><button class="btn" id="go" type="submit">Publish</button>'}
+      ${c ? `<p class="hint">${c.listed ? 'You are on the board.' : 'Saved. Only you can see it until you publish.'}</p><button class="btn ${c.listed ? 'ghost' : ''}" id="pub" type="button">${c.listed ? 'Take off the board' : 'Publish'}</button>`
+        : '<p class="hint">Your wallet signs once. It moves no funds. That wallet owns this listing.</p><div class="row2"><button class="btn" id="go" type="submit">Publish</button><button class="btn ghost" id="later" type="button">Save without publishing</button></div>'}
       <div class="err" id="err" role="status"></div>
     </div>
   </form>`;
@@ -253,18 +253,18 @@ async function connect() {
   document.querySelectorAll('[data-drop]').forEach((b) => b.addEventListener('click', act(async () => { draft.addrs = draft.addrs.filter((a) => a !== b.dataset.drop); })));
 
   if (!c) {
-    $('#form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = $('#go');
+    const submit = async (listed) => {
+      const btn = $(listed ? '#go' : '#later'), label = btn.textContent;
+      const busy = (on) => { $('#go').disabled = $('#later').disabled = on; };
       if (!draft.name.trim()) return fail(new Error('Add your company name.'));
       if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(draft.email.trim())) return fail(new Error('Add a work email we can reach you at.'));
       const owner = addr;
       if (!owner) return fail(new Error('Connect a wallet to sign for this listing. A pasted address can’t sign.'));
       if (draft.addr.trim()) { try { await addPasted(); } catch (err) { return fail(err); } }
-      btn.disabled = true; btn.textContent = 'Check your wallet…';
+      busy(true); btn.textContent = 'Check your wallet…';
       try {
         if (me.wallet !== owner) await api('/api/session', { method: 'POST', body: JSON.stringify(await signedProof(owner)) });
-        btn.textContent = 'Publishing…';
+        btn.textContent = listed ? 'Publishing…' : 'Saving…';
         const co = await api('/api/company', { method: 'PUT', body: JSON.stringify(details()) });
         await api('/api/company/wallets', { method: 'POST', body: JSON.stringify({ wallet: owner }) });
         const failed = [];
@@ -273,13 +273,16 @@ async function connect() {
         if (failed.length) { await connect(); return fail(new Error(`Not added. ${failed.join(' ')} Your listing is saved but not published yet.`)); }
         if (draft.key.trim()) {
           try { await api('/api/company/stripe', { method: 'PUT', body: JSON.stringify({ key: draft.key.trim() }) }); }
-          catch (err) { await connect(); return fail(new Error(`Stripe: ${err.message} Fix the key, or remove it, then publish.`)); }
+          catch (err) { await connect(); return fail(new Error(`Stripe: ${err.message} Your details are saved. Fix the key, then press Connect Stripe.`)); }
         }
-        await api('/api/company/publish', { method: 'POST', body: JSON.stringify({ listed: true }) });
         draft.key = '';
+        if (!listed) { await connect(); return scrollTo(0, 0); }
+        await api('/api/company/publish', { method: 'POST', body: JSON.stringify({ listed: true }) });
         location.hash = `c-${co.slug}`;
-      } catch (err) { btn.disabled = false; btn.textContent = 'Publish'; fail(err); }
-    });
+      } catch (err) { if (btn.isConnected) { busy(false); btn.textContent = label; } fail(err); }
+    };
+    $('#form').addEventListener('submit', (e) => { e.preventDefault(); submit(true); });
+    $('#later').addEventListener('click', () => submit(false));
     return;
   }
   $('#out').onclick = act(() => api('/api/logout', { method: 'POST' }));
